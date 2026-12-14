@@ -1,0 +1,825 @@
+```
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blob Evolution</title>
+<style>
+body {
+  margin: 0;
+  background: radial-gradient(ellipse at top, #31483a 0%, #17251e 72%);
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+#game {
+  width: 95%;
+  max-width: 800px;
+  height: auto;
+  border: 3px solid #78966b;
+  box-shadow: 0 12px 35px rgba(0,0,0,.38);
+  border-radius: 10px;
+  touch-action: none;
+}
+.stats {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px;
+}
+.stat {
+  background: #293c32;
+  padding: 9px;
+  border-radius: 8px;
+  box-shadow: inset 0 1px rgba(255,255,255,.08), 0 3px 8px rgba(0,0,0,.18);
+}
+#xpbar {
+  width: 90%;
+  max-width: 800px;
+  height: 12px;
+  background: #405346;
+  margin: 5px auto 12px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#xpfill {
+  height: 100%;
+  width: 0%;
+  background: #f2d34e;
+}
+button {
+  background: #3d6248;
+  color: white;
+  border: 1px solid #789b73;
+  border-radius: 8px;
+  padding: 10px;
+  margin: 3px;
+  font-weight: bold;
+  cursor: pointer;
+  touch-action: none;
+}
+button:active { background: #8caf65; }
+.controls {
+  display: flex;
+  justify-content: space-around;
+  align-items: end;
+  flex-wrap: wrap;
+  max-width: 800px;
+  margin: 10px auto;
+}
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 4px;
+}
+.pad button { margin: 0; font-size: 18px; }
+.attacks { display: flex; flex-wrap: wrap; justify-content: center; }
+.small { font-size: 12px; color: #d1dfd2; }
+.boost-status { color:#ffe879; font-weight:bold; min-height:18px; }
+</style>
+</head>
+<body>
+
+<h2>🟢 Blob Evolution</h2>
+
+<div class="stats">
+  <div class="stat">Level: <b id="level">1</b></div>
+  <div class="stat">XP: <b id="xp">0 / 10</b></div>
+  <div class="stat">Size: <b id="size">12</b></div>
+  <div class="stat">Weapon: <b id="weapon">Fist</b></div>
+  <div class="stat">❤️ Health: <b id="health">100</b>%</div>
+</div>
+
+<div id="xpbar"><div id="xpfill"></div></div>
+
+<canvas id="game" width="800" height="490"></canvas>
+
+<div class="controls">
+  <div>
+    <p class="small">MOVEMENT</p>
+    <div class="pad">
+      <span></span><button data-dir="up">▲</button><span></span>
+      <button data-dir="left">◀</button>
+      <button data-dir="down">▼</button>
+      <button data-dir="right">▶</button>
+    </div>
+  </div>
+
+  <div>
+    <p class="small">ATTACKS</p>
+    <div class="attacks">
+      <button data-atk="0">Long range</button>
+      <button data-atk="1">Melee</button>
+      <button data-atk="2">Ultimate</button>
+    </div>
+  </div>
+</div>
+
+<button id="pause">Pause</button>
+<button id="restart">Restart</button>
+<button id="soundToggle">🔊 Sound: On</button>
+<p id="boostStatus" class="boost-status"></p>
+
+<p id="message">Attack creatures to collect them, avoid hostile ones, and collect orbs to evolve!</p>
+
+<p class="small">
+Orb XP: 🟤 1 · ⚪ 2 · 🔴 5 · 🔵 10 · 🟣 25 · ⚫ 50 · 🟡 100
+</p>
+
+<p class="small">
+Move with WASD or arrow keys. Q, E and R attack. Attack animals to collect them. Red-ring creatures are hostile! Space pauses.
+</p>
+
+<script>
+const canvas = document.getElementById("game");
+let ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+
+const biomes = [
+ {name:"Grasslands",bg:"#a9c978",ground:"#719b45",decor:"#d2df91",cap:180,rate:3,
+  palette:["#7ca64b","#86ae53","#709744","#91b65d"]},
+ {name:"Desert",bg:"#e7c98b",ground:"#c49b5d",decor:"#f3d99e",cap:35,rate:25,
+  palette:["#d9b875","#cba968","#e5c98b","#bd9555"]},
+ {name:"Forest",bg:"#53764b",ground:"#365d3b",decor:"#8da96a",cap:125,rate:5,
+  palette:["#426b42","#365d3b","#4b7546","#315536"]},
+ {name:"Snowlands",bg:"#e4f0ef",ground:"#c8dddd",decor:"#ffffff",cap:35,rate:25,
+  palette:["#dcebea","#c8dddd","#eaf4f2","#bcd4d9"]},
+ {name:"Swamplands",bg:"#87936a",ground:"#526b47",decor:"#a2a66b",cap:95,rate:7,
+  palette:["#687b50","#596e49","#788456","#4e6848"]},
+ {name:"Volcanic Lands",bg:"#765d53",ground:"#403c3b",decor:"#d17a45",cap:20,rate:50,
+  palette:["#514746","#62504a","#423c3b","#765548"]}
+];
+
+const species = [
+ [
+  ["Snail","🐌",7],["Mouse","🐭",9],["Rabbit","🐇",13],
+  ["Fox","🦊",20],["Deer","🦌",27]
+ ],
+ [
+  ["Scorpion","🦂",9],["Lizard","🦎",11],["Snake","🐍",15],
+  ["Camel","🐫",26],["Vulture","🦅",22]
+ ],
+ [
+  ["Squirrel","🐿️",8],["Hedgehog","🦔",11],["Deer","🦌",24],
+  ["Wolf","🐺",27],["Bear","🐻",32]
+ ],
+ [
+  ["Penguin","🐧",12],["Seal","🦭",17],["Arctic Fox","🦊",20],
+  ["Snow Wolf","🐺",27],["Polar Bear","🐻‍❄️",33]
+ ],
+ [
+  ["Frog","🐸",9],["Duck","🦆",13],["Swamp Snake","🐍",17],
+  ["Crocodile","🐊",29],["Hippo","🦛",34]
+ ],
+ [
+  ["Fire Lizard","🦎",10],["Ash Scorpion","🦂",13],
+  ["Fire Bat","🦇",18],["Dragon","🐉",30],["Phoenix","🐦‍🔥",34]
+ ]
+];
+
+const tiers = [
+ ["Fist",1],["Stick",11],["Bat",21],["Sword",31],
+ ["Taser",41],["Machine Gun",51],["Mini Army",61],
+ ["Nuclear Bomb",71],["God's Power",81],
+ ["Power of the Universe",91]
+];
+
+const orbTypes = [
+ {c:"#98613c",xp:1,w:42},
+ {c:"#f5f2df",xp:2,w:30},
+ {c:"#e64c4c",xp:5,w:17},
+ {c:"#399ce1",xp:10,w:8},
+ {c:"#a65ad4",xp:25,w:2.5},
+ {c:"#20242b",xp:50,w:.5},
+ {c:"#f5ca35",xp:100,w:.1}
+];
+
+let player = {x:400,y:245,r:12,level:1,xp:0,health:100};
+let damageCooldown=0;
+let animals=[], orbs=[], particles=[], effects=[], powerUps=[];
+let speedBoostFrames=0;
+let soundEnabled=true, audioContext=null;
+let worldX=0, worldY=0, frame=0;
+// Soft-body motion: smoothed velocity makes the blob squash, stretch and wobble.
+let blobMotion={vx:0,vy:0};
+let paused=false, msgTime=0;
+let aim={x:500,y:245};
+const held={up:false,down:false,left:false,right:false};
+const keys={};
+
+const rand=(a,b)=>Math.random()*(b-a)+a;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+function biomeIndex(x,y) {
+ return ((Math.floor(x/1000)+Math.floor(y/1000)*2)%6+6)%6;
+}
+function biome() {
+ return biomes[biomeIndex(worldX+player.x,worldY+player.y)];
+}
+function pickOrb() {
+ let total=orbTypes.reduce((s,o)=>s+o.w,0);
+ let v=Math.random()*total;
+ for(const o of orbTypes) {
+  v-=o.w;
+  if(v<=0)return o;
+ }
+ return orbTypes[0];
+}
+function spawnOrb() {
+ // Keep the collectible count bounded so missed orbs cannot slow the game over time.
+ if(orbs.length<110) orbs.push({x:rand(0,W),y:rand(0,H),...pickOrb()});
+}
+function spawnPowerUp() {
+ if(powerUps.length<2) powerUps.push({x:rand(45,W-45),y:rand(45,H-45),phase:rand(0,Math.PI*2)});
+}
+function playSound(kind) {
+ if(!soundEnabled) return;
+ try {
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx) return;
+  if(!audioContext) audioContext=new AudioCtx();
+  if(audioContext.state==='suspended') audioContext.resume();
+  const now=audioContext.currentTime;
+  // Small synthesized arcade sound effects: no audio files or extra loading.
+  const tone=(start,f1,f2,duration,wave='sine',volume=.09)=>{
+   const osc=audioContext.createOscillator(), gain=audioContext.createGain();
+   osc.type=wave;
+   osc.frequency.setValueAtTime(Math.max(35,f1),start);
+   osc.frequency.exponentialRampToValueAtTime(Math.max(35,f2),start+duration);
+   gain.gain.setValueAtTime(.0001,start);
+   gain.gain.exponentialRampToValueAtTime(volume,start+.008);
+   gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+   osc.connect(gain);gain.connect(audioContext.destination);
+   osc.start(start);osc.stop(start+duration+.02);
+  };
+  if(kind==='eat') {
+   tone(now,620,920,.09,'sine',.075); tone(now+.055,880,1180,.12,'triangle',.055);
+  } else if(kind==='attack') {
+   tone(now,190,72,.16,'sawtooth',.085); tone(now+.025,760,180,.075,'square',.025);
+  } else if(kind==='boost') {
+   [440,554,659,880,1109].forEach((f,i)=>tone(now+i*.065,f,f*1.08,.22,'sine',.065));
+  } else if(kind==='level') {
+   [523,659,784,1047].forEach((f,i)=>tone(now+i*.105,f,f*1.015,.28,'triangle',.07));
+  } else if(kind==='on') {
+   tone(now,440,660,.12,'sine',.06); tone(now+.09,660,880,.16,'sine',.06);
+  }
+ } catch(err) { /* Sound is optional; gameplay continues if audio is unavailable. */ }
+}
+function spawnAnimal() {
+ const b=biomeIndex(worldX+rand(0,W),worldY+rand(0,H));
+ const list=species[b];
+ const s=list[Math.floor(Math.random()*list.length)];
+ animals.push({
+  x:rand(0,W),y:rand(0,H),
+  r:s[2]*rand(.75,1.25),
+  name:s[0],emoji:s[1],biome:b,
+  phase:rand(0,7),speed:rand(.15,.65),
+  // Individual movement personality: different animals use different gaits.
+  heading:rand(0,Math.PI*2),vx:0,vy:0,
+  gait:rand(0,Math.PI*2),
+  wanderTimer:rand(25,110),
+  pauseTimer:rand(0,45),
+  turnRate:rand(.025,.075),
+  stride:rand(.7,1.35),
+  hop:0,
+  hostile:Math.random()<.01,
+  attackCooldown:rand(15,55),
+  hopping:["Rabbit","Mouse","Frog","Squirrel","Hedgehog"].some(n=>s[0].includes(n)),
+  flying:["Vulture","Phoenix","Fire Bat"].includes(s[0]),
+  swimming:["Seal","Penguin","Duck","Crocodile","Hippo"].includes(s[0])
+ });
+}
+
+function message(t) {
+ document.getElementById("message").textContent=t;
+ msgTime=180;
+}
+function weapon() {
+ let t=tiers[0];
+ for(const v of tiers)if(player.level>=v[1])t=v;
+ return t[0];
+}
+function required(){return player.level*10;}
+
+function levelUp() {
+ while(player.xp>=required()) {
+  player.xp-=required();
+  player.level++;
+  playSound("level");
+  player.r+=1.15;
+  message("Level up! You are now level "+player.level+"!");
+  if(player.level%10===1)
+   message("New weapon unlocked: "+weapon()+"!");
+ }
+}
+function gain(x) {
+ player.xp+=x;
+ levelUp();
+}
+function burst(x,y,color,n=10) {
+ // A hard particle cap prevents repeated effects from building up and causing stutter.
+ const amount=Math.min(n,Math.max(0,180-particles.length));
+ for(let i=0;i<amount;i++) {
+  particles.push({
+   x,y,vx:rand(-2,2),vy:rand(-2,2),
+   life:rand(15,35),color
+  });
+ }
+}
+
+function attack(type) {
+ if(paused)return;
+ // Attack reach and visible effects are deliberately reduced to 5%.
+ const attackScale=0.05;
+ const range=(type===0?190:type===1?player.r+55:270)*attackScale;
+ const aimRadius=(type===2?115:55)*attackScale;
+ effects.push({x:player.x,y:player.y,tx:aim.x,ty:aim.y,type,life:18,scale:attackScale});
+ playSound("attack");
+ // Find eligible targets first, then limit the hit count to 5% (rounded up,
+ // with at least one target so an attack can still hit a single creature).
+ const targets=animals.filter(a=>{
+  const near=dist(player,a)<range+a.r;
+  const aimed=type===1?near:Math.hypot(a.x-aim.x,a.y-aim.y)<aimRadius;
+  return near&&aimed&&(type===2||a.r<player.r*1.8);
+ }).sort((a,b)=>Math.hypot(a.x-aim.x,a.y-aim.y)-Math.hypot(b.x-aim.x,b.y-aim.y));
+ const maxHits=targets.length?Math.max(1,Math.ceil(targets.length*0.05)):0;
+ const selected=new Set(targets.slice(0,maxHits));
+ let hit=0;
+ for(let i=animals.length-1;i>=0;i--) {
+  const a=animals[i];
+  if(!selected.has(a))continue;
+  burst(a.x,a.y,"#ffe18a",8);
+  animals.splice(i,1);
+  gain(Math.max(1,Math.round(a.r/2)));
+  playSound("eat");
+  hit++;
+ }
+ message(hit?weapon()+" attack hit "+hit+" creatures!":
+  ["Long-range attack!","Melee attack!","Ultimate attack!"][type]);
+}
+
+function move(dx,dy) {
+ player.x+=dx;
+ player.y+=dy;
+ if(player.x<0){player.x=W;worldX-=W;}
+ if(player.x>W){player.x=0;worldX+=W;}
+ if(player.y<0){player.y=H;worldY-=H;}
+ if(player.y>H){player.y=0;worldY+=H;}
+}
+
+function update() {
+ if(paused)return;
+ frame++;
+ if(damageCooldown>0)damageCooldown--;
+ let dx=0,dy=0;
+ if(keys.ArrowLeft||keys.a||held.left)dx--;
+ if(keys.ArrowRight||keys.d||held.right)dx++;
+ if(keys.ArrowUp||keys.w||held.up)dy--;
+ if(keys.ArrowDown||keys.s||held.down)dy++;
+ if(dx||dy) {
+  let l=Math.hypot(dx,dy);
+  const moveSpeed=speedBoostFrames>0?5.2:2.8;
+  move(dx/l*moveSpeed,dy/l*moveSpeed);
+ }
+ // Ease the blob's body motion instead of snapping it instantly.
+ const currentMoveSpeed=speedBoostFrames>0?5.2:2.8;
+ const targetVX=dx?dx/Math.hypot(dx,dy)*currentMoveSpeed:0;
+ const targetVY=dy?dy/Math.hypot(dx,dy)*currentMoveSpeed:0;
+ blobMotion.vx+=(targetVX-blobMotion.vx)*.22;
+ blobMotion.vy+=(targetVY-blobMotion.vy)*.22;
+
+ let b=biome();
+ let bi=biomeIndex(worldX+player.x,worldY+player.y);
+ let count=0;
+ for(let i=0;i<animals.length;i++) if(animals[i].biome===bi) count++;
+ if(frame%45===0 && orbs.length<110)spawnOrb();
+ if(frame%900===0 && powerUps.length<5)spawnPowerUp();
+ if(frame%(b.rate*4)===0&&count<b.cap&&animals.length<220)spawnAnimal();
+ if(speedBoostFrames>0)speedBoostFrames--;
+
+ for(let i=orbs.length-1;i>=0;i--) {
+  let o=orbs[i];
+  if(dist(player,o)<player.r+(5+Math.min(5,Math.sqrt(o.xp)))+3) {
+   gain(o.xp);
+   burst(o.x,o.y,o.c,8);
+   orbs.splice(i,1);
+  }
+ }
+ for(let i=powerUps.length-1;i>=0;i--) {
+  const p=powerUps[i];p.phase+=.09;
+  if(dist(player,p)<player.r+19) {
+   speedBoostFrames=300;
+   burst(p.x,p.y,"#ffe45c",24);
+   powerUps.splice(i,1);
+   playSound("boost");
+   message("SPEED BOOST! Faster movement for 5 seconds!");
+  }
+ }
+ for(let i=animals.length-1;i>=0;i--) {
+  let a=animals[i];
+  a.phase+=.025;
+  a.gait+=.11*a.stride;
+  a.wanderTimer--;
+  if(a.wanderTimer<=0) {
+   a.wanderTimer=rand(35,125);
+   a.targetHeading=rand(0,Math.PI*2);
+   // Small creatures pause more often; larger animals tend to keep walking.
+   if(Math.random()<(a.r<15?.38:.18)) a.pauseTimer=rand(18,65);
+  }
+  if(a.targetHeading===undefined)a.targetHeading=a.heading;
+  let turn=Math.atan2(Math.sin(a.targetHeading-a.heading),Math.cos(a.targetHeading-a.heading));
+  a.heading+=Math.max(-a.turnRate,Math.min(a.turnRate,turn));
+  if(a.pauseTimer>0) a.pauseTimer--;
+  let pace=a.speed*(a.name.includes("Snail")?.32:a.name.includes("Turtle")?.45:1);
+  // Hoppers spring forward in short bursts; snakes and lizards keep low, smooth motion.
+  const hopping=a.hopping, flying=a.flying, swimming=a.swimming;
+  let slithering=["Snake","Lizard","Scorpion"].some(n=>a.name.includes(n));
+  let burst=hopping?(Math.sin(a.gait*1.7)>.35?1.45:.38):1;
+  let desired=(a.pauseTimer>0?0:pace*burst);
+  if(flying)desired*=1.35;
+  if(swimming)desired*=.78;
+  let targetVX=Math.cos(a.heading)*desired;
+  let targetVY=Math.sin(a.heading)*desired;
+  // Smooth acceleration and natural turning rather than instant direction changes.
+  a.vx+=(targetVX-a.vx)*.055;
+  a.vy+=(targetVY-a.vy)*.055;
+  a.x+=a.vx;
+  a.y+=a.vy;
+  a.hop=hopping?Math.max(0,Math.sin(a.gait*1.7))*a.r*.32:0;
+  // Keep creatures wandering around the visible region instead of disappearing forever.
+  if(a.x<-35)a.targetHeading=rand(-.7,.7);
+  if(a.x>W+35)a.targetHeading=rand(Math.PI-.7,Math.PI+.7);
+  if(a.y<-35)a.targetHeading=rand(.25,Math.PI-.25);
+  if(a.y>H+35)a.targetHeading=rand(-Math.PI+.25,-.25);
+  // Hostile creatures pursue the blob when it gets close. Peaceful creatures flee a little.
+  const playerDistance=dist(player,a);
+  if(a.hostile && playerDistance<245) {
+   const chaseAngle=Math.atan2(player.y-a.y,player.x-a.x);
+   a.heading+=Math.max(-a.turnRate*1.8,Math.min(a.turnRate*1.8,Math.atan2(Math.sin(chaseAngle-a.heading),Math.cos(chaseAngle-a.heading))));
+   a.vx+=(Math.cos(a.heading)*1.25-a.vx)*.07;
+   a.vy+=(Math.sin(a.heading)*1.25-a.vy)*.07;
+  }
+  if(a.hostile && playerDistance<player.r+a.r+3) {
+   a.attackCooldown--;
+   if(a.attackCooldown<=0 && damageCooldown<=0) {
+    player.health=Math.max(0,player.health-8);
+    damageCooldown=35;
+    a.attackCooldown=75;
+    burst(player.x,player.y,"#ef665d",9);
+    playSound("attack");
+    message(a.name+" attacked you! Move away or fight back!");
+    if(player.health<=0) {
+     player.health=100;
+     player.x= W/2; player.y=H/2;
+     message("You recovered and returned to the area. Watch out for hostile creatures!");
+    }
+   }
+  }
+  // Touching an animal no longer collects it: use an attack button to defeat it.
+  if(!a.hostile && playerDistance<player.r+a.r+5) {
+   a.targetHeading=Math.atan2(a.y-player.y,a.x-player.x);
+  }
+ }
+ for(let i=particles.length-1;i>=0;i--) {
+  let p=particles[i];
+  p.x+=p.vx;p.y+=p.vy;p.life--;
+  if(p.life<=0)particles.splice(i,1);
+ }
+ for(let i=effects.length-1;i>=0;i--) {
+  effects[i].life--;
+  if(effects[i].life<=0)effects.splice(i,1);
+ }
+ if(msgTime>0)msgTime--;
+}
+
+// Stable pseudo-random numbers make the landscape stay in the same place as you explore.
+function terrainHash(x,y,salt=0) {
+ let n=Math.sin(x*127.1+y*311.7+salt*74.7)*43758.5453;
+ return n-Math.floor(n);
+}
+function terrainCircle(x,y,r,color,alpha=1) {
+ ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+}
+function drawTree(x,y,scale,kind=0) {
+ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ // soft ground shadow
+ ctx.fillStyle="rgba(20,35,18,.22)";ctx.beginPath();ctx.ellipse(2,12,20,7,0,0,Math.PI*2);ctx.fill();
+ if(kind===1){ // pine tree
+  ctx.fillStyle="#654a32";ctx.fillRect(-3,-1,6,19);
+  for(let i=0;i<3;i++){ctx.fillStyle=["#234d35","#2d6040","#39734a"][i];ctx.beginPath();ctx.moveTo(0,-43+i*13);ctx.lineTo(-19,1+i*7);ctx.lineTo(19,1+i*7);ctx.closePath();ctx.fill();}
+ } else {
+  ctx.fillStyle="#755238";ctx.fillRect(-4,-4,8,19);
+  terrainCircle(0,-16,17,"#315f3b");terrainCircle(-9,-13,11,"#3d7544");terrainCircle(9,-10,12,"#477f49");terrainCircle(-3,-23,9,"#5b914d",.8);
+ }
+ ctx.restore();
+}
+function drawTerrain(camX,camY,viewW=W,viewH=H) {
+ const tile=96;
+ const left=Math.floor((worldX+camX)/tile)-1, right=Math.floor((worldX+camX+viewW)/tile)+1;
+ const top=Math.floor((worldY+camY)/tile)-1, bottom=Math.floor((worldY+camY+viewH)/tile)+1;
+ for(let gx=left;gx<=right;gx++) for(let gy=top;gy<=bottom;gy++) {
+  const ax=gx*tile, ay=gy*tile;
+  const bi=biomeIndex(ax+tile/2,ay+tile/2), b=biomes[bi];
+  const x=ax-worldX, y=ay-worldY;
+  const h=terrainHash(gx,gy), h2=terrainHash(gx,gy,2), h3=terrainHash(gx,gy,3);
+  ctx.fillStyle=b.palette[Math.floor(h*b.palette.length)];ctx.fillRect(x,y,tile+1,tile+1);
+  // Subtle mottling and ground texture
+  for(let k=0;k<3;k++) {
+   const px=x+terrainHash(gx*9+k,gy*7,4)*tile;
+   const py=y+terrainHash(gx*5+k,gy*11,5)*tile;
+   ctx.fillStyle=bi===3?"rgba(255,255,255,.28)":"rgba(25,35,18,.075)";
+   ctx.beginPath();ctx.ellipse(px,py,3+terrainHash(k,gx,6)*9,2+terrainHash(gy,k,7)*5,h2,0,Math.PI*2);ctx.fill();
+  }
+  const px=x+18+h2*60, py=y+18+h3*60;
+  if(bi===0) { // grassland: tufts, flowers and occasional broad tree
+   for(let k=0;k<4;k++){let tx=x+12+terrainHash(gx+k,gy,8)*72,ty=y+12+terrainHash(gx,gy+k,9)*72;
+    ctx.strokeStyle="#d0df8a";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(tx,ty+4);ctx.lineTo(tx-2,ty-2);ctx.moveTo(tx,ty+4);ctx.lineTo(tx+3,ty-3);ctx.stroke();
+    if(terrainHash(gx+k,gy-k,10)>.72){terrainCircle(tx,ty-4,2.2,"#f4e6a0");}
+   }
+   if(h>.91)drawTree(px,py,0.7,0);
+  } else if(bi===1) { // desert: dunes, pebbles and cactus
+   ctx.fillStyle="rgba(255,239,190,.18)";ctx.beginPath();ctx.ellipse(x+48,y+70,49,17,-.12,Math.PI,Math.PI*2);ctx.fill();
+   if(h>.90){ctx.fillStyle="#477344";ctx.fillRect(px-3,py-18,6,27);ctx.fillRect(px-10,py-12,8,4);ctx.fillRect(px-10,py-17,4,9);ctx.fillRect(px+3,py-7,8,4);ctx.fillRect(px+7,py-13,4,10);}
+   else terrainCircle(px,py,3+h2*5,"#8f7956",.75);
+  } else if(bi===2) { // forest: fern floor and dense pine canopy
+   for(let k=0;k<3;k++){let fx=x+terrainHash(gx+k,gy,11)*90,fy=y+terrainHash(gx,gy+k,12)*90;
+    ctx.strokeStyle="#8da96a";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(fx,fy+5);ctx.lineTo(fx-6,fy-4);ctx.moveTo(fx,fy+5);ctx.lineTo(fx+7,fy-5);ctx.stroke();}
+   if(h>.68)drawTree(px,py,.85+h2*.35,1);
+  } else if(bi===3) { // snow: drifts, stones and small ice facets
+   ctx.fillStyle="rgba(255,255,255,.45)";ctx.beginPath();ctx.ellipse(x+48,y+30,47,13,.08,0,Math.PI*2);ctx.fill();
+   if(h>.78){ctx.fillStyle="#9bbbc3";ctx.beginPath();ctx.moveTo(px-8,py+5);ctx.lineTo(px-2,py-8);ctx.lineTo(px+8,py+5);ctx.closePath();ctx.fill();}
+   if(h2>.90){ctx.fillStyle="rgba(255,255,255,.75)";ctx.beginPath();ctx.moveTo(x+15,y+65);ctx.lineTo(x+35,y+55);ctx.lineTo(x+52,y+67);ctx.closePath();ctx.fill();}
+  } else if(bi===4) { // swamp: pools, reeds and moss
+   if(h>.48){ctx.fillStyle="rgba(35,73,57,.42)";ctx.beginPath();ctx.ellipse(px,py,12+h2*13,6+h3*5,-.2,0,Math.PI*2);ctx.fill();ctx.strokeStyle="rgba(166,187,126,.55)";ctx.lineWidth=1;ctx.stroke();}
+   for(let k=0;k<3;k++){let rx=x+terrainHash(gx+k,gy,13)*90,ry=y+terrainHash(gx,gy+k,14)*90;ctx.strokeStyle="#b0a66b";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(rx,ry+7);ctx.lineTo(rx-2,ry-8);ctx.moveTo(rx,ry+7);ctx.lineTo(rx+4,ry-6);ctx.stroke();}
+   if(h>.94)drawTree(px,py,.65,0);
+  } else { // volcanic: dark basalt, glowing fissures and ember stones
+   if(h>.50){ctx.strokeStyle="rgba(255,112,42,.7)";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(px-13,py-8);ctx.lineTo(px-3,py);ctx.lineTo(px+2,py-3);ctx.lineTo(px+13,py+9);ctx.stroke();}
+   if(h2>.78){ctx.fillStyle="#292b2b";ctx.beginPath();ctx.moveTo(px-9,py+7);ctx.lineTo(px-5,py-7);ctx.lineTo(px+5,py-12);ctx.lineTo(px+11,py+5);ctx.closePath();ctx.fill();}
+   if(h3>.92){ctx.shadowBlur=13;ctx.shadowColor="#ff6a2b";terrainCircle(px,py,2.5,"#ff8b39");ctx.shadowBlur=0;}
+  }
+ }
+}
+// Large terrain cache: scenery is drawn to a 2-screen buffer and reused
+// while the camera moves inside it. This avoids rebuilding detailed terrain
+// every few frames, which was a major source of stutter.
+const terrainCache=document.createElement("canvas");
+terrainCache.width=W*2; terrainCache.height=H*2;
+const terrainCacheCtx=terrainCache.getContext("2d");
+let terrainCacheX=NaN, terrainCacheY=NaN, terrainCacheBiome="";
+function updateTerrainCache(camX,camY,b) {
+ const outside=!Number.isFinite(terrainCacheX) ||
+  camX < terrainCacheX+W*.25 || camX+W > terrainCacheX+W*1.75 ||
+  camY < terrainCacheY+H*.25 || camY+H > terrainCacheY+H*1.75 ||
+  terrainCacheBiome!==b.name;
+ if(outside) {
+  terrainCacheX=camX-W*.5;
+  terrainCacheY=camY-H*.5;
+  const mainCtx=ctx;
+  ctx=terrainCacheCtx;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,W*2,H*2);
+  ctx.save();ctx.translate(-terrainCacheX,-terrainCacheY);
+  drawTerrain(terrainCacheX,terrainCacheY,W*2,H*2);
+  ctx.restore();
+  ctx=mainCtx;
+  terrainCacheBiome=b.name;
+ }
+}
+function draw() {
+ const b=biome();
+ // CAMERA FOLLOWS THE BLOB; cached terrain slides smoothly beneath it.
+ const camX=player.x-W/2, camY=player.y-H/2;
+ ctx.fillStyle=b.bg;ctx.fillRect(0,0,W,H);
+ updateTerrainCache(camX,camY,b);
+ ctx.drawImage(terrainCache,terrainCacheX-camX,terrainCacheY-camY);
+ ctx.save();ctx.translate(-camX,-camY);
+ // Speed power-ups glow and bob above the terrain.
+ for(const p of powerUps) {
+  if(p.x < -30 || p.x > W+30 || p.y < -30 || p.y > H+30) continue;
+  const bob=Math.sin(p.phase)*4;
+  ctx.fillStyle="rgba(20,25,20,.25)";ctx.beginPath();ctx.ellipse(p.x,p.y+13,13,5,0,0,Math.PI*2);ctx.fill();
+  ctx.save();ctx.translate(p.x,p.y+bob);ctx.shadowBlur=20;ctx.shadowColor="#ffe45c";
+  ctx.fillStyle="#ffe45c";ctx.beginPath();ctx.arc(0,0,12,0,Math.PI*2);ctx.fill();
+  ctx.shadowBlur=0;ctx.fillStyle="#75510b";ctx.font="bold 17px Arial";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("⚡",0,1);ctx.restore();
+ }
+ // Soft contact shadows make creatures and collectible orbs sit on the ground.
+ for(const o of orbs) {
+  if(o.x < -25 || o.x > W+25 || o.y < -25 || o.y > H+25) continue;
+  ctx.fillStyle="rgba(20,25,20,.22)";ctx.beginPath();ctx.ellipse(o.x+2,o.y+5,7,3,0,0,Math.PI*2);ctx.fill();
+  const rr=5+Math.min(5,Math.sqrt(o.xp));
+  ctx.globalAlpha=.22;ctx.fillStyle=o.c;
+  ctx.beginPath();ctx.arc(o.x,o.y,rr*1.65,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=1;ctx.fillStyle=o.c;
+  ctx.beginPath();ctx.arc(o.x,o.y,rr*.72,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="rgba(255,255,255,.8)";
+  ctx.beginPath();ctx.arc(o.x-rr*.22,o.y-rr*.25,Math.max(1,rr*.18),0,Math.PI*2);ctx.fill();
+ }
+ for(const a of animals) {
+  if(a.x < -65 || a.x > W+65 || a.y < -65 || a.y > H+65) continue;
+  // Full-opacity creatures with individual gait, facing and body bob.
+  ctx.save();
+  ctx.globalAlpha=1;
+  ctx.globalCompositeOperation="source-over";
+  ctx.shadowBlur=0;ctx.filter="none";
+  if(a.hostile) {
+   ctx.strokeStyle="rgba(235,65,55,.9)";ctx.lineWidth=2.5;
+   ctx.beginPath();ctx.arc(a.x,a.y,a.r+7+Math.sin(frame*.12)*1.5,0,Math.PI*2);ctx.stroke();
+   ctx.fillStyle="#ff5c52";ctx.font="bold 13px Arial";ctx.textAlign="center";ctx.fillText("!",a.x,a.y-a.r-13);
+  }
+  const moving=Math.hypot(a.vx||0,a.vy||0);
+  const hop=a.hop||0;
+  const heading=a.heading||0;
+  const bob=Math.sin(a.gait||0)*Math.min(1,moving*1.8)*a.r*.075;
+  ctx.fillStyle="rgba(15,25,15,.32)";
+  ctx.beginPath();ctx.ellipse(a.x+2,a.y+a.r*.65,a.r*.9+hop*.12,a.r*.3,0,0,Math.PI*2);ctx.fill();
+  ctx.translate(a.x,a.y-hop+bob);
+  // Foxes get a proper illustrated body instead of a floating emoji.
+  if(a.name==="Fox" || a.name==="Arctic Fox") {
+   const sc=Math.max(.72,a.r/20), pale=a.name==="Arctic Fox";
+   const gait=a.gait||0, step=Math.sin(gait)*Math.min(2.5,moving*4);
+   ctx.scale(Math.cos(heading)<0?-1:1,1);
+   ctx.scale(sc,sc);
+   const fur=pale?"#f3f3ec":"#d97832", shade=pale?"#cbd0d0":"#9d4725";
+   // Large fluffy tail, with a contrasting tip.
+   ctx.save();ctx.rotate(Math.sin(gait*.7)*.045);
+   ctx.fillStyle=shade;ctx.beginPath();ctx.moveTo(-13,-1);ctx.quadraticCurveTo(-31,-17,-38,-5);ctx.quadraticCurveTo(-43,8,-26,10);ctx.quadraticCurveTo(-17,9,-10,5);ctx.closePath();ctx.fill();
+   ctx.fillStyle=pale?"#ffffff":"#fff0d8";ctx.beginPath();ctx.moveTo(-37,-5);ctx.quadraticCurveTo(-44,1,-35,8);ctx.quadraticCurveTo(-30,10,-27,8);ctx.quadraticCurveTo(-34,2,-32,-2);ctx.closePath();ctx.fill();ctx.restore();
+   // Four little legs with alternating walking motion.
+   for(let leg=0;leg<4;leg++) {const lx=leg<2?-10:10, front=leg%2===1;const swing=(front?step:-step)*(leg<2?1:-1);ctx.strokeStyle=shade;ctx.lineWidth=4.2;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(lx,5);ctx.lineTo(lx+swing,14);ctx.stroke();ctx.strokeStyle=pale?"#e4e5df":"#fff0d8";ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(lx+swing,13);ctx.lineTo(lx+swing+1,15);ctx.stroke();}
+   // Torso and pale chest.
+   ctx.fillStyle=fur;ctx.beginPath();ctx.ellipse(0,0,22,11,0,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle=pale?"#ffffff":"#fff0d8";ctx.beginPath();ctx.ellipse(9,3,8,7,.25,0,Math.PI*2);ctx.fill();
+   // Neck, head, pointed ears and muzzle.
+   ctx.fillStyle=fur;ctx.beginPath();ctx.ellipse(17,-7,10,9,-.2,0,Math.PI*2);ctx.fill();
+   ctx.beginPath();ctx.moveTo(11,-13);ctx.lineTo(12,-27);ctx.lineTo(21,-15);ctx.closePath();ctx.fill();
+   ctx.beginPath();ctx.moveTo(21,-14);ctx.lineTo(29,-24);ctx.lineTo(29,-9);ctx.closePath();ctx.fill();
+   ctx.fillStyle=pale?"#d8d8d2":"#4c2920";ctx.beginPath();ctx.moveTo(13,-13);ctx.lineTo(14,-22);ctx.lineTo(18,-14);ctx.closePath();ctx.fill();
+   ctx.fillStyle=pale?"#e6e6e0":"#fff0d8";ctx.beginPath();ctx.ellipse(25,-4,9,5,.15,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle="#25211e";ctx.beginPath();ctx.arc(32,-5,2.1,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(20,-9,2.2,0,Math.PI*2);ctx.fill();ctx.fillStyle="#202020";ctx.beginPath();ctx.arc(20.7,-9,1.1,0,Math.PI*2);ctx.fill();
+  } else {
+   // Other animals stay upright; only mirror horizontally when facing left.
+   const squash=1+Math.sin(a.gait||0)*Math.min(.035,moving*.035);
+   ctx.scale((Math.cos(heading)<0?-1:1)*squash,1/squash);
+   ctx.font="bold "+Math.max(18,a.r*2.25)+'px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+   ctx.textAlign="center";ctx.textBaseline="middle";ctx.lineJoin="round";
+   ctx.lineWidth=1.5;ctx.strokeStyle="rgba(25,35,20,.95)";
+   ctx.strokeText(a.emoji,0,0);
+   ctx.fillStyle="#ffffff";ctx.fillText(a.emoji,0,0);
+  }
+  ctx.restore();
+ }
+ for(const f of effects) {
+  ctx.save();ctx.translate(f.x,f.y);ctx.scale(f.scale||0.05,f.scale||0.05);
+  ctx.globalAlpha=f.life/18;ctx.strokeStyle=f.type===2?"#ffe36b":f.type===1?"#e6f3ff":"#b8e6ff";
+  ctx.lineWidth=f.type===2?8:4;ctx.shadowBlur=12;ctx.shadowColor=ctx.strokeStyle;ctx.beginPath();
+  if(f.type===1)ctx.arc(0,0,player.r+25+(18-f.life)*2,0,Math.PI*2);
+  else {ctx.moveTo(0,0);ctx.lineTo(f.tx-f.x,f.ty-f.y);}ctx.stroke();
+  ctx.restore();ctx.globalAlpha=1;
+ }
+ // Soft-body blob: a springy, uneven outline that jiggles as it moves.
+ const speed=Math.hypot(blobMotion.vx,blobMotion.vy);
+ const stretch=Math.min(.20,speed*.045);
+ const angleOfTravel=Math.atan2(blobMotion.vy,blobMotion.vx);
+ const pulse=Math.sin(frame*.16)*.025;
+ const points=[];
+ for(let i=0;i<40;i++){
+  const a=i/40*Math.PI*2;
+  const travel=Math.cos(a-angleOfTravel);
+  const side=Math.sin(a-angleOfTravel);
+  const ripple=1+.045*Math.sin(a*3+frame*.13)+.025*Math.sin(a*5-frame*.10)+.018*Math.sin(a*2+frame*.19);
+  const directional=1+stretch*travel-pulse*.35;
+  const r=player.r*ripple*directional*(1+pulse);
+  points.push({x:player.x+Math.cos(a)*r,y:player.y+Math.sin(a)*r*(1-stretch*.45)});
+ }
+ ctx.fillStyle="rgba(20,30,15,.30)";ctx.beginPath();ctx.ellipse(player.x+2,player.y+player.r*.72,player.r*(.98+stretch*.3),player.r*.34,0,0,Math.PI*2);ctx.fill();
+ const blob=ctx.createRadialGradient(player.x-player.r*.38,player.y-player.r*.48,2,player.x,player.y,player.r*1.3);
+ blob.addColorStop(0,"#efffc9");blob.addColorStop(.34,"#c8ef83");blob.addColorStop(.72,"#a5d65d");blob.addColorStop(1,"#5d8d37");
+ ctx.fillStyle=blob;ctx.beginPath();
+ for(let i=0;i<points.length;i++){
+  const p1=points[i],p2=points[(i+1)%points.length];
+  const mx=(p1.x+p2.x)/2,my=(p1.y+p2.y)/2;
+  if(i===0)ctx.moveTo(mx,my);
+  ctx.quadraticCurveTo(p1.x,p1.y,mx,my);
+ }
+ ctx.closePath();ctx.fill();
+ ctx.strokeStyle="rgba(255,255,255,.58)";ctx.lineWidth=Math.max(1.2,player.r*.07);ctx.stroke();
+ // Face stays attached to the squashing body.
+ const faceTilt=Math.max(-.16,Math.min(.16,blobMotion.vx*.035));
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(faceTilt);
+ ctx.fillStyle="#24331d";ctx.beginPath();ctx.ellipse(-player.r*.29,-player.r*.13,Math.max(1.7,player.r*.105),Math.max(2,player.r*.14),0,0,Math.PI*2);ctx.ellipse(player.r*.29,-player.r*.13,Math.max(1.7,player.r*.105),Math.max(2,player.r*.14),0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle="#24331d";ctx.lineWidth=Math.max(1.5,player.r*.075);ctx.beginPath();ctx.arc(0,player.r*.12,player.r*.25,.12,Math.PI-.12);ctx.stroke();ctx.restore();
+ for(const p of particles){if(p.x < -8 || p.x > W+8 || p.y < -8 || p.y > H+8) continue;ctx.globalAlpha=Math.max(0,p.life/35);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();}
+ ctx.globalAlpha=1;ctx.restore();
+ // Biome and coordinate labels stay fixed to the screen.
+ ctx.fillStyle="rgba(15,25,18,.62)";ctx.fillRect(10,10,180,30);ctx.fillRect(W-205,10,195,30);
+ ctx.fillStyle="white";ctx.font="bold 15px Arial";ctx.textAlign="left";ctx.fillText("🌿 "+b.name,20,30);
+ ctx.font="12px Arial";ctx.fillText("World: "+Math.floor(worldX+player.x)+", "+Math.floor(worldY+player.y),W-195,30);
+ if(speedBoostFrames>0){ctx.fillStyle="rgba(30,25,5,.72)";ctx.fillRect(W/2-82,10,164,30);ctx.fillStyle="#ffe879";ctx.font="bold 14px Arial";ctx.textAlign="center";ctx.fillText("⚡ SPEED BOOST "+(speedBoostFrames/60).toFixed(1)+"s",W/2,30);}
+}
+function hud() {
+ document.getElementById("level").textContent=player.level;
+ document.getElementById("xp").textContent=Math.floor(player.xp)+" / "+required();
+ document.getElementById("size").textContent=Math.round(player.r);
+ document.getElementById("weapon").textContent=weapon();
+ document.getElementById("health").textContent=Math.ceil(player.health);
+ document.getElementById("boostStatus").textContent=speedBoostFrames>0?"⚡ Speed boost: "+(speedBoostFrames/60).toFixed(1)+" seconds remaining":"Find a glowing ⚡ power-up for a 5-second speed boost!";
+ document.getElementById("xpfill").style.width=
+  Math.min(100,player.xp/required()*100)+"%";
+ if(!msgTime)
+  document.getElementById("message").textContent=
+   "Explore the "+biome().name+" and find something smaller to eat!";
+}
+
+function loop() {
+ update();
+ draw();
+ // DOM text does not need refreshing on every animation frame.
+ if(frame%10===0) hud();
+ requestAnimationFrame(loop);
+}
+
+// ON-SCREEN MOVEMENT
+document.querySelectorAll("[data-dir]").forEach(btn=>{
+ let d=btn.dataset.dir;
+ btn.addEventListener("pointerdown",e=>{
+  e.preventDefault();held[d]=true;
+ });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>{
+  btn.addEventListener(ev,()=>held[d]=false);
+ });
+});
+
+// ATTACK BUTTONS
+document.querySelectorAll("[data-atk]").forEach(btn=>{
+ btn.addEventListener("click",()=>attack(+btn.dataset.atk));
+});
+
+// AIMING
+canvas.addEventListener("pointermove",e=>{
+ let r=canvas.getBoundingClientRect();
+ aim.x=(e.clientX-r.left)*W/r.width+player.x-W/2;
+ aim.y=(e.clientY-r.top)*H/r.height+player.y-H/2;
+});
+
+// KEYBOARD
+// Reliable keyboard movement: use physical key codes as well as key names.
+const movementCodes={ArrowUp:"ArrowUp",ArrowDown:"ArrowDown",ArrowLeft:"ArrowLeft",ArrowRight:"ArrowRight",
+ KeyW:"w",KeyA:"a",KeyS:"s",KeyD:"d"};
+window.addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ if(movementCodes[e.code]) {
+  e.preventDefault();
+  keys[movementCodes[e.code]]=true;
+ }
+ keys[e.key]=true; keys[k]=true;
+ if(k==="q" && !e.repeat)attack(0);
+ if(k==="e" && !e.repeat)attack(1);
+ if(k==="r" && !e.repeat)attack(2);
+ if(e.code==="Space") { e.preventDefault(); if(!e.repeat)togglePause(); }
+});
+window.addEventListener("keyup",e=>{
+ keys[e.key]=false;
+ keys[e.key.toLowerCase()]=false;
+ if(movementCodes[e.code])keys[movementCodes[e.code]]=false;
+});
+window.addEventListener("blur",()=>{
+ Object.keys(keys).forEach(k=>keys[k]=false);
+});
+
+function togglePause() {
+ paused=!paused;
+ document.getElementById("pause").textContent=paused?"Resume":"Pause";
+}
+document.getElementById("pause").addEventListener("click",togglePause);
+document.getElementById("soundToggle").addEventListener("click",()=>{
+ soundEnabled=!soundEnabled;
+ document.getElementById("soundToggle").textContent=soundEnabled?"🔊 Sound: On":"🔇 Sound: Off";
+ if(soundEnabled)playSound("on");
+});
+
+document.getElementById("restart").addEventListener("click",()=>{
+ player={x:400,y:245,r:12,level:1,xp:0,health:100};
+ damageCooldown=0;
+ worldX=worldY=0;
+ orbs=[];animals=[];particles=[];powerUps=[];speedBoostFrames=0;
+ for(let i=0;i<85;i++)spawnOrb();
+ for(let i=0;i<95;i++)spawnAnimal();
+ paused=false;
+ document.getElementById("pause").textContent="Pause";
+ message("Fresh adventure!");
+});
+
+// INITIAL WORLD
+for(let i=0;i<85;i++)spawnOrb();
+for(let i=0;i<95;i++)spawnAnimal();
+spawnPowerUp();
+
+loop();
+</script>
+</body>
+</html>
+```
